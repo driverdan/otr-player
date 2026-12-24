@@ -1,0 +1,13 @@
+# Catalog build tool
+/tools/catalog/report/
+__pycache__/
+
+# Android
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.jks
+*.keystore
+keystore.properties

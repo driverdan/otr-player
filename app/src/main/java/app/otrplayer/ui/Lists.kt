@@ -1,0 +1,224 @@
+package app.otrplayer.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.otrplayer.data.Backup
+import app.otrplayer.data.BackupException
+import app.otrplayer.data.HistoryItem
+import app.otrplayer.data.Settings
+import app.otrplayer.data.UserData
+import app.otrplayer.downloads.DownloadStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.LocalDate
+
+@Composable
+fun ListeningScreen() {
+    val actions = LocalActions.current
+    val history by remember { actions.app.library.history() }.collectAsStateWithLifecycle(null)
+    Column {
+        ScreenBar("Listening") {
+            IconButton({ actions.open(Routes.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings") }
+        }
+        val h = history ?: return@Column Loading()
+        if (h.started.isEmpty() && h.played.isEmpty() && h.missing.isEmpty()) {
+            return@Column Message("Episodes you play appear here. Choose one under Shows to begin.")
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            section("Continue listening", h.started) { "Stopped at ${displayDuration(it.state.positionMs)}" }
+            section("History", h.played) { it.state.lastPlayedAt?.let(::displayPlayedAt) }
+            section("No longer in the catalog", h.missing) { "Marked as heard" }
+        }
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.section(
+    title: String, all: List<HistoryItem>, note: (HistoryItem) -> String?,
+) {
+    if (all.isEmpty()) return
+    item(key = title) { SectionTitle(title) }
+    items(all, key = { "$title ${it.state.details.episodeKey}" }) {
+        if (it.episode != null) EpisodeRow(it.episode, it.state, showName = true, note = note(it))
+        else MissingEpisodeRow(it.state.details, note(it))
+    }
+}
+
+@Composable
+fun FavoritesScreen() {
+    val actions = LocalActions.current
+    val library = actions.app.library
+    val favorites by remember { library.favorites() }.collectAsStateWithLifecycle(null)
+    Column {
+        ScreenBar("Favorites")
+        val f = favorites ?: return@Column Loading()
+        if (f.shows.isEmpty() && f.episodes.isEmpty()) {
+            return@Column Message("No favorites yet. Tap the heart on a show or an episode to add it here.")
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (f.shows.isNotEmpty()) item { SectionTitle("Shows") }
+            items(f.shows, key = { "show ${it.favorite.showKey}" }) { (favorite, show) ->
+                if (show != null) ShowRow(show) else ListItem(
+                    headlineContent = { Text(favorite.name) },
+                    supportingContent = { Text("No longer in the catalog") },
+                    trailingContent = { RemoveButton { actions.launch { library.removeFavoriteShow(favorite.showKey) } } },
+                )
+            }
+            if (f.episodes.isNotEmpty()) item { SectionTitle("Episodes") }
+            items(f.episodes, key = { it.favorite.details.episodeKey }) { (favorite, episode) ->
+                if (episode != null) {
+                    val state by remember(episode.key) { library.state(episode.key) }.collectAsStateWithLifecycle(null)
+                    EpisodeRow(episode, state, showName = true)
+                } else MissingEpisodeRow(favorite.details) {
+                    RemoveButton { actions.launch { library.setFavorite(favorite.details, false) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoveButton(onClick: () -> Unit) = IconButton(onClick) { Icon(Icons.Filled.Delete, "Remove from favorites") }
+
+@Composable
+fun DownloadsScreen() {
+    val downloads = LocalActions.current.app.downloads
+    val items by downloads.items.collectAsStateWithLifecycle()
+    val waiting by downloads.waitingForNetwork.collectAsStateWithLifecycle()
+    Column {
+        ScreenBar("Downloads")
+        if (items.isEmpty()) return@Column Message("Nothing is downloaded. Open an episode or a show to download it.")
+        val (done, pending) = remember(items) {
+            items.values.sortedWith(compareBy({ it.details.showName }, { it.details.dateText }, { it.details.number ?: 0 }))
+                .partition { it.status == DownloadStatus.COMPLETED }
+        }
+        Text("${displaySize(items.values.sumOf { it.bytes })} used", Modifier.padding(horizontal = 16.dp))
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (pending.isNotEmpty()) item { SectionTitle("In progress") }
+            items(pending, key = { it.id }) { DownloadRow(it, waiting) }
+            if (done.isNotEmpty()) item { SectionTitle("Downloaded") }
+            items(done, key = { it.id }) { DownloadRow(it, waiting) }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen() {
+    val actions = LocalActions.current
+    val app = actions.app
+    val resolver = LocalContext.current.contentResolver
+    val settings by app.settings.settings.collectAsStateWithLifecycle(Settings())
+    var message by remember { mutableStateOf<String?>(null) }
+    var restoring by remember { mutableStateOf<UserData?>(null) }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) actions.launch {
+            message = try {
+                app.progress.flush()
+                val text = app.library.export()
+                withContext(Dispatchers.IO) {
+                    (resolver.openOutputStream(uri, "wt") ?: throw IOException()).use { it.write(text.toByteArray()) }
+                }
+                "Your history and favorites were exported."
+            } catch (e: IOException) {
+                "The file could not be written."
+            }
+        }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) actions.launch {
+            try {
+                restoring = withContext(Dispatchers.IO) {
+                    Backup.read((resolver.openInputStream(uri) ?: throw IOException()).use { String(it.readBytes()) })
+                }
+            } catch (e: BackupException) {
+                message = e.message
+            } catch (e: IOException) {
+                message = "The file could not be read."
+            }
+        }
+    }
+
+    Column {
+        ScreenBar("Settings", back = true)
+        SwitchRow("Continue to the next episode", "Play the show's next episode when one ends", settings.continuousPlay) {
+            actions.launch { app.settings.setContinuousPlay(it) }
+        }
+        SwitchRow("Download on mobile data", "Otherwise downloads wait for Wi-Fi", settings.downloadOnMetered) {
+            actions.launch { app.settings.setDownloadOnMetered(it) }
+        }
+        ListItem(
+            headlineContent = { Text("Export history and favorites") },
+            supportingContent = { Text("Save them to a file you can keep somewhere safe") },
+            modifier = Modifier.clickable { export.launch("otr-player-${LocalDate.now()}.json") },
+        )
+        ListItem(
+            headlineContent = { Text("Restore from a file") },
+            supportingContent = { Text("Replace the current history and favorites") },
+            modifier = Modifier.clickable { import.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
+        )
+    }
+    restoring?.let { data ->
+        RestoreDialog(data, onDismiss = { restoring = null }) {
+            restoring = null
+            actions.launch {
+                app.progress.ignoring = true
+                app.player.stop()
+                app.progress.flush()
+                app.library.restore(data)
+                message = "Your history and favorites were restored."
+            }
+        }
+    }
+    message?.let {
+        AlertDialog({ message = null }, { TextButton({ message = null }) { Text("OK") } }, text = { Text(it) })
+    }
+}
+
+@Composable
+fun RestoreDialog(data: UserData, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Replace your history and favorites?") },
+    text = {
+        Text(
+            "The file has records for ${plural(data.states.size, "episode")} and " +
+                "${plural(data.favoriteShows.size + data.favoriteEpisodes.size, "favorite")}. " +
+                "Everything currently in the app will be replaced."
+        )
+    },
+    confirmButton = { TextButton(onConfirm) { Text("Replace") } },
+    dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+)
+
+@Composable
+private fun SwitchRow(title: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = ListItem(
+    headlineContent = { Text(title) },
+    supportingContent = { Text(note) },
+    trailingContent = { Switch(on, null) },
+    modifier = Modifier.clickable { onChange(!on) },
+)
