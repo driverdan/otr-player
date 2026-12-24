@@ -1,8 +1,49 @@
 # OTR Player
 
-A personal Android app for finding, playing and keeping track of Old Time Radio shows. The
-catalog comes from `otter.sqlite`; the audio comes from the Old Time Radio Researchers' sets on
-archive.org.
+An Android app for finding, playing and keeping track of Old Time Radio shows. Its catalog
+lists about 213,000 episodes of 2,300 shows. Nearly 23,000 of them, from 215 shows, can be played.
+It needs Android 8.0 or later.
+
+## Features
+
+**Find something to hear**
+
+- Browse and search the whole catalog without a connection. Search covers show names and episode
+  titles.
+- See which episodes can be played, which survive but have no audio in the app, and which aren't
+  known to survive. Lists can be limited to what's playable.
+- Choose between recordings when an episode has more than one.
+
+**Listen**
+
+- Stream episodes, or download single episodes or whole shows to play offline. Downloads wait for
+  Wi-Fi unless you allow mobile data.
+- Keep listening with the screen off, using the controls in the notification, on the lock screen or
+  on a headset.
+- Carry on to the show's next playable episode automatically, or turn that off.
+- Change the playback speed (0.75x to 2x) without changing the pitch.
+- Set a sleep timer for 15 to 90 minutes or the end of the episode.
+
+**Keep track**
+
+- Resume any episode where you stopped. The Listening tab lists the ones you've started.
+- Episodes are marked as heard when you finish them, or by hand. Each show displays how many of its
+  playable episodes you've heard and can play the next unheard one.
+- Mark shows and episodes as favorites, and look back through your listening history.
+- Export your history and favorites to a file and restore them later. Both are kept when an app
+  update brings a new catalog.
+
+## Sources
+
+The catalog and the audio both come from the work of the
+[Old Time Radio Researchers](https://otrr.org/) (OTRR):
+
+- **Catalog:** the database of [OTTER](https://otrr.org/pg02b_otter.htm), OTRR's Windows program
+  for looking up shows and episodes. `otter.sqlite` is a converted copy;
+  [reference/otter-db-format.md](reference/otter-db-format.md) describes the original format.
+- **Audio:** OTRR's "Singles" sets in archive.org's
+  [Old Time Radio collection](https://archive.org/details/oldtimeradio). The app streams and
+  downloads them directly from archive.org.
 
 ## Build and install
 
