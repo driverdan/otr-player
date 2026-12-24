@@ -3,8 +3,12 @@ package app.otrplayer.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,8 +43,11 @@ import app.otrplayer.data.Favorites
 import app.otrplayer.data.HistoryItem
 import app.otrplayer.data.Settings
 import app.otrplayer.data.UserData
+import app.otrplayer.downloads.DownloadItem
 import app.otrplayer.downloads.DownloadStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.LocalDate
@@ -122,9 +130,19 @@ private fun RemoveButton(onClick: () -> Unit) = IconButton(onClick) { Icon(Icons
 
 @Composable
 fun DownloadsScreen() {
-    val downloads = LocalActions.current.app.downloads
+    val app = LocalActions.current.app
+    val downloads = app.downloads
     val items by downloads.items.collectAsStateWithLifecycle()
     val waiting by downloads.waitingForNetwork.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var deleting by remember { mutableStateOf<Deletion?>(null) }
+    var preparing by remember { mutableStateOf<Job?>(null) }
+    deleting?.let { deletion ->
+        DeleteDialog(deletion, onDismiss = { deleting = null }) {
+            deleting = null
+            downloads.remove(deletion.items.map { it.id })
+        }
+    }
     Column {
         ScreenBar("Downloads")
         if (items.isEmpty()) return@Column Message("Nothing is downloaded. Open an episode or a show to download it.")
@@ -136,10 +154,49 @@ fun DownloadsScreen() {
         LazyColumn(Modifier.fillMaxSize()) {
             if (pending.isNotEmpty()) item { SectionTitle("In progress") }
             items(pending, key = { it.id }) { DownloadRow(it, waiting) }
-            if (done.isNotEmpty()) item { SectionTitle("Downloaded") }
+            if (done.isNotEmpty()) item {
+                DownloadedTitle {
+                    // A repeated tap must not open the dialog again after the user has answered it.
+                    if (deleting == null && preparing?.isActive != true) preparing = scope.launch {
+                        val episodes = app.library.catalog { episodesByKey(done.map { it.details.episodeKey }) }
+                        deleting = Deletion(done, done.count { episodes[it.details.episodeKey]?.playable != true })
+                    }
+                }
+            }
             items(done, key = { it.id }) { DownloadRow(it, waiting) }
         }
     }
+}
+
+/** The heading of finished downloads. The button goes below it if large text leaves no room beside it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DownloadedTitle(onDeleteAll: () -> Unit) = FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+    SectionTitle("Downloaded", Modifier.alignByBaseline())
+    TextButton(onDeleteAll, Modifier.padding(horizontal = 4.dp).alignByBaseline()) { Text("Delete all") }
+}
+
+/** Downloads to delete once the user confirms. The catalog no longer offers the episodes of [irreplaceable] of them. */
+private class Deletion(val items: List<DownloadItem>, val irreplaceable: Int)
+
+@Composable
+private fun DeleteDialog(deletion: Deletion, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val count = deletion.items.size
+    val warning = when {
+        deletion.irreplaceable == 0 -> ""
+        count == 1 -> " This episode can't be downloaded again because the catalog no longer offers it."
+        deletion.irreplaceable == 1 -> " 1 of these downloads can't be downloaded again because the catalog no longer offers it."
+        else -> " %,d of these downloads can't be downloaded again because the catalog no longer offers them.".format(deletion.irreplaceable)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete ${plural(count, "download")}?") },
+        text = {
+            Text("This frees ${displaySize(deletion.items.sumOf { it.bytes })}. Your listening history and favorites are kept.$warning")
+        },
+        confirmButton = { TextButton(onConfirm) { Text("Delete") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -163,8 +163,10 @@ class Downloads(private val context: Context, private val config: AppConfig, set
     fun retry(item: DownloadItem) = add(listOf(item.details to item.recording))
 
     /** Cancels a pending download or deletes a finished one. */
-    fun remove(id: String) {
-        manager.removeDownload(id)
+    fun remove(id: String) = remove(listOf(id))
+
+    fun remove(ids: Collection<String>) {
+        ids.forEach(manager::removeDownload)
         startService()
     }
 

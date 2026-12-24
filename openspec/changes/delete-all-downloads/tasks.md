@@ -1,0 +1,18 @@
+# Tasks
+
+## 1. Removing several downloads
+
+- [x] 1.1 In `Downloads.kt`, add a way to remove a given collection of download ids that starts the download service once, and have `remove(id)` share it. Do not use `DownloadManager.removeAllDownloads()`, which also removes unfinished downloads. Verify in `DownloadTest.kt`, in this order: finish two downloads, one with a saved position and a favorite; add `b2` while the server is online, because it fails only on a 404, and wait for it to fail; set `AudioServer.offline`, add `a4` and wait until it is downloading; remove the two finished ones; go back online. `a4` then completes, `b2` is still failed after that, the two are gone, and the position and favorite remain
+
+## 2. Downloads screen
+
+- [x] 2.1 In `Lists.kt`, show a "Delete all" text button at the end of the "Downloaded" heading's row, keeping the heading's style and heading semantics, and leaving other headings unchanged. When both do not fit side by side, the button goes below the heading (for example with a `FlowRow`), so that neither is cut off or broken within a word. Verify in `UiTest.kt` that the button is absent with only a failed download and present once one has finished, that the existing `SectionTitle` check passes, and, beside that check, that at 360dp wide and twice the default font size the heading stays on one line and neither text is cut off
+- [x] 2.2 Make the button open an `AlertDialog` like the one for downloading a show, for the downloads finished at the moment of the tap: title "Delete 4 downloads?" (using `plural`), text "This frees 4.0 MB. Your listening history and favorites are kept.", and buttons "Delete" and "Cancel". Confirming removes exactly those downloads. Verify in `UiTest.kt` that the count and size are right, Cancel deletes nothing, and Delete leads to the empty message. Rows have "Delete" and "Cancel" buttons too, so find the dialog's own by its dialog ancestor
+- [x] 2.3 Verify in `UiTest.kt` that a download finishing while the dialog is open is kept, in this order: finish one download, set `AudioServer.offline`, add another and wait until it is downloading, open the dialog and check that it counts one, go back online promptly, before the retries run out, wait for the second to complete, and confirm. The second remains and "Delete all" is still offered
+- [x] 2.4 After the tap and before opening the dialog, look up the episodes of those downloads with `Catalog.episodesByKey` through `library.catalog`, and count the downloads whose episode is missing or not `playable`. Downloads finishing during the lookup are not added. If the count is not zero, add a sentence such as "2 of these downloads can't be downloaded again because the catalog no longer offers them.", with wording that suits a count of one. Verify in `UiTest.kt` that the warning appears for a download of an episode not in the catalog, built as in `aRecordingNoLongerInTheCatalogStillPlays`, and for one of `a2`, which the catalog lists without audio, with a made-up `-150s.wav` recording, and not for `a1` downloaded with a recording the catalog lacks
+
+## 3. Integration checks
+
+- [x] 3.1 On an emulator, delete all while a downloaded episode plays, online and then offline, and do the same with the row's own "Delete"; verify that both ways behave alike and the app does not crash, and report what happens to playback
+- [x] 3.2 On an emulator, view the Downloads screen and the dialog with its warning in light and dark themes and at the largest system font size; verify from screenshots that the heading and button fit without clipped text
+- [ ] 3.3 Run `./gradlew test lint` and `./gradlew connectedDebugAndroidTest`; verify all pass

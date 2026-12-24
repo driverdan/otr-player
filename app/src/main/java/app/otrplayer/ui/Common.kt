@@ -95,8 +95,8 @@ fun Message(text: String) = Box(Modifier.fillMaxSize().padding(32.dp), Alignment
 fun Loading() = Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
 
 @Composable
-fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 4.dp).semantics { heading() },
+fun SectionTitle(text: String, modifier: Modifier = Modifier) = Text(
+    text, modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 4.dp).semantics { heading() },
     style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
     color = MaterialTheme.colorScheme.primary,
 )

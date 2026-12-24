@@ -74,6 +74,32 @@ class DownloadTest {
         play(PlayRequest("a1")) // streams again
     }
 
+    @Test fun deletingSeveralLeavesTheOthers() {
+        val first = of("a1")
+        val second = of("a6")
+        val failing = of("b2").second.id
+        val unfinished = of("a4")
+        library { saveProgress(first.first, Progress.At(60_000)); setFavorite(first.first, true) }
+        download(first)
+        download(second)
+        onMain { app.downloads.add(listOf(of("b2"))) }
+        waitFor("the failure") { item(failing)?.status == DownloadStatus.FAILED }
+        AudioServer.offline = true
+        onMain { app.downloads.add(listOf(unfinished)) }
+        waitFor("the start") { item(unfinished.second.id)?.status == DownloadStatus.DOWNLOADING }
+
+        onMain { app.downloads.remove(listOf(first.second.id, second.second.id)) }
+        waitFor("removal") { item(first.second.id) == null && item(second.second.id) == null }
+        AudioServer.offline = false
+        waitFor("the download") { item(unfinished.second.id)?.status == DownloadStatus.COMPLETED }
+        assertEquals(DownloadStatus.FAILED, item(failing)?.status)
+        assertEquals(setOf(failing, unfinished.second.id), downloads.items.value.keys)
+        library {
+            assertEquals(60_000, currentState("a1")!!.positionMs)
+            assertTrue(isFavoriteEpisode("a1").first())
+        }
+    }
+
     @Test fun aRecordingNoLongerInTheCatalogStillPlays() {
         val gone = EpisodeDetails("gone", "a", "The Alpha Hour", "Old Title", "1950-02-02", 9)
         val recording = Recording("old-set", "gone-150s.wav", 150_000, 1_200_044)

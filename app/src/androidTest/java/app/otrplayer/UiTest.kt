@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,9 +30,11 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -59,12 +62,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityOptionsCompat
 import app.otrplayer.data.EpisodeDetails
 import app.otrplayer.data.Progress
+import app.otrplayer.data.Recording
 import app.otrplayer.data.Show
 import app.otrplayer.data.UserData
+import app.otrplayer.downloads.DownloadStatus
 import app.otrplayer.playback.NowPlaying
 import app.otrplayer.playback.PlayRequest
 import app.otrplayer.playback.PlaybackProblem
 import app.otrplayer.ui.Actions
+import app.otrplayer.ui.DownloadedTitle
 import app.otrplayer.ui.LocalActions
 import app.otrplayer.ui.MiniPlayer
 import app.otrplayer.ui.OtrTheme
@@ -500,6 +506,101 @@ class UiTest {
         compose.onAllNodesWithText("Delete").onFirst().performClick()
         await("2.8 MB used")
     }
+
+    private val nothingDownloaded = "Nothing is downloaded. Open an episode or a show to download it."
+    private val kept = "Your listening history and favorites are kept."
+    private fun inDialog(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(isDialog()))
+    private fun of(key: String) = library { catalog { episode(key)!!.details to recordings(key).first() } }
+    private fun awaitDownload(id: String, status: DownloadStatus) =
+        compose.waitUntil(20_000) { app.downloads.items.value[id]?.status == status }
+    private fun download(vararg episodes: Pair<EpisodeDetails, Recording>) {
+        onMain { app.downloads.add(episodes.toList()) }
+        episodes.forEach { awaitDownload(it.second.id, DownloadStatus.COMPLETED) }
+    }
+
+    @Test fun deletingAllDownloadsAsksFirst() {
+        download(of("a1"), of("a4"), of("a5"), of("a6"))
+        tab("Downloads")
+        await("4.0 MB used")
+        text("Delete all").performClick()
+        await("Delete 4 downloads?")
+        inDialog("This frees 4.0 MB. $kept").assertIsDisplayed()
+        inDialog("Cancel").performClick()
+        awaitGone("Delete 4 downloads?")
+        assertEquals(4, app.downloads.items.value.size)
+        text("Delete all").performClick()
+        await("Delete 4 downloads?")
+        inDialog("Delete").performClick()
+        await(nothingDownloaded)
+        assertTrue(app.downloads.items.value.isEmpty())
+    }
+
+    @Test fun onlyFinishedDownloadsOfferToDeleteAll() {
+        val failing = of("b2")
+        onMain { app.downloads.add(listOf(failing)) }
+        awaitDownload(failing.second.id, DownloadStatus.FAILED)
+        tab("Downloads")
+        await("Withdrawn")
+        text("Delete all").assertDoesNotExist()
+        download(of("a1"))
+        await("Delete all").performClick()
+        await("Delete 1 download?")
+        inDialog("Delete").performClick()
+        awaitGone("Delete all")
+        text("Withdrawn").assertIsDisplayed()
+    }
+
+    @Test fun aDownloadFinishingWhileAskingIsKept() {
+        val late = of("a4")
+        download(of("a1"))
+        AudioServer.offline = true
+        onMain { app.downloads.add(listOf(late)) }
+        awaitDownload(late.second.id, DownloadStatus.DOWNLOADING)
+        tab("Downloads")
+        await("Delete all").performClick()
+        await("Delete 1 download?")
+        AudioServer.offline = false
+        awaitDownload(late.second.id, DownloadStatus.COMPLETED)
+        text("Delete 1 download?").assertIsDisplayed()
+        inDialog("Delete").performClick()
+        awaitGone("First Light")
+        text("The Hitch-Hiker").assertIsDisplayed()
+        text("Delete all").assertIsDisplayed()
+        assertEquals(setOf(late.second.id), app.downloads.items.value.keys)
+    }
+
+    @Test fun deletingAllWarnsAboutEpisodesNoLongerOffered() {
+        fun recording(file: String) = Recording("old-set", file, 150_000, 1_200_044)
+        tab("Downloads")
+        download(details("a1") to recording("replaced-150s.wav")) // the catalog has another recording of it
+        await("Delete all").performClick()
+        await("Delete 1 download?")
+        inDialog("This frees 1.2 MB. $kept").assertIsDisplayed()
+        inDialog("Cancel").performClick()
+        awaitGone("Delete 1 download?")
+
+        download(details("a2") to recording("lost-150s.wav")) // listed without audio
+        await("Lost Forever")
+        text("Delete all").performClick()
+        await("Delete 2 downloads?")
+        inDialog("This frees 2.4 MB. $kept 1 of these downloads can't be downloaded again because the catalog no longer offers it.").assertIsDisplayed()
+        inDialog("Cancel").performClick()
+        awaitGone("Delete 2 downloads?")
+
+        download(gone to recording("gone-150s.wav"))
+        await("Old Title")
+        text("Delete all").performClick()
+        await("Delete 3 downloads?")
+        inDialog("This frees 3.6 MB. $kept 2 of these downloads can't be downloaded again because the catalog no longer offers them.").assertIsDisplayed()
+    }
+
+    @Test fun deletingTheOnlyDownloadWarnsIfItIsNoLongerOffered() {
+        download(gone to Recording("old-set", "gone-150s.wav", 150_000, 1_200_044))
+        tab("Downloads")
+        await("Delete all").performClick()
+        await("Delete 1 download?")
+        inDialog("This frees 1.2 MB. $kept This episode can't be downloaded again because the catalog no longer offers it.").assertIsDisplayed()
+    }
 }
 
 /** Restores through the settings screen, with a stand-in for the file picker. */
@@ -652,11 +753,13 @@ class SectionTitleTest {
 
     private var accent = Color.Unspecified
 
-    private fun show(text: String, fontScale: Float) = compose.setContent {
+    private fun show(text: String, fontScale: Float) = show(fontScale) { SectionTitle(text) }
+
+    private fun show(fontScale: Float, width: Dp = 360.dp, content: @Composable () -> Unit) = compose.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
             OtrTheme {
                 accent = MaterialTheme.colorScheme.primary
-                Box(Modifier.width(360.dp)) { SectionTitle(text) }
+                Box(Modifier.width(width)) { content() }
             }
         }
     }
@@ -676,6 +779,37 @@ class SectionTitleTest {
         assertTrue(shown.lineCount > 1)
         assertFalse(shown.didOverflowHeight || shown.isLineEllipsized(shown.lineCount - 1))
         repeat(shown.lineCount) { assertTrue(shown.getLineRight(it) <= shown.size.width) }
+    }
+
+    private fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+    private fun assertShownInFullOnOneLine(text: String) {
+        val shown = compose.layout(text)
+        assertEquals(text, 1, shown.lineCount)
+        assertFalse(text, shown.didOverflowHeight || shown.isLineEllipsized(0))
+        assertTrue(text, shown.getLineRight(0) <= shown.size.width)
+    }
+
+    @Test fun deleteAllIsBesideItsHeading() {
+        show(1f) { DownloadedTitle {} }
+        compose.onNodeWithText("Downloaded").assert(isHeading())
+        assertEquals(18.sp, compose.layout("Downloaded").layoutInput.style.fontSize)
+        assertTrue(bounds("Delete all").top < bounds("Downloaded").bottom)
+        assertTrue(bounds("Delete all").left > bounds("Downloaded").right)
+    }
+
+    @Test fun deleteAllAndItsHeadingAreShownInFullInLargeText() {
+        show(2f) { DownloadedTitle {} }
+        assertShownInFullOnOneLine("Downloaded")
+        assertShownInFullOnOneLine("Delete all")
+        assertTrue(bounds("Delete all").right <= 360.dp)
+    }
+
+    @Test fun deleteAllMovesBelowItsHeadingWithoutRoomBesideIt() {
+        show(2f, width = 320.dp) { DownloadedTitle {} }
+        assertShownInFullOnOneLine("Downloaded")
+        assertShownInFullOnOneLine("Delete all")
+        assertTrue(bounds("Delete all").top >= bounds("Downloaded").bottom)
     }
 }
 
