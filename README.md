@@ -6,7 +6,7 @@ archive.org.
 
 ## Build and install
 
-You need JDK 21 and the Android SDK (platform 35). Put the SDK's path in `local.properties` as
+You need JDK 21 and the Android SDK (platform 37.1). Put the SDK's path in `local.properties` as
 `sdk.dir=...`, or set `ANDROID_HOME`.
 
 ```sh

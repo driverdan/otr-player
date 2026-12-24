@@ -2,9 +2,10 @@ package app.otrplayer.downloads
 
 import android.content.Context
 import android.database.sqlite.SQLiteFullException
-import android.net.Uri
 import android.system.ErrnoException
 import android.system.OsConstants
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.media3.common.MimeTypes
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -103,7 +104,7 @@ class Downloads(private val context: Context, private val config: AppConfig, set
         manager.addListener(object : DownloadManager.Listener {
             override fun onDownloadChanged(manager: DownloadManager, download: Download, finalException: Exception?) {
                 if (download.state == Download.STATE_FAILED) {
-                    failures.edit().putString(download.request.id, downloadFailure(finalException).name).apply()
+                    failures.edit { putString(download.request.id, downloadFailure(finalException).name) }
                 }
                 update(download)
                 publish()
@@ -111,7 +112,7 @@ class Downloads(private val context: Context, private val config: AppConfig, set
             }
 
             override fun onDownloadRemoved(manager: DownloadManager, download: Download) {
-                failures.edit().remove(download.request.id).apply()
+                failures.edit { remove(download.request.id) }
                 current.remove(download.request.id)
                 publish()
             }
@@ -190,7 +191,7 @@ class Downloads(private val context: Context, private val config: AppConfig, set
     }
 
     private fun request(details: EpisodeDetails, recording: Recording) =
-        DownloadRequest.Builder(recording.id, Uri.parse(archiveUrl(config.audioBaseUrl, recording)))
+        DownloadRequest.Builder(recording.id, archiveUrl(config.audioBaseUrl, recording).toUri())
             .setMimeType(MimeTypes.AUDIO_MPEG)
             .setData(DownloadData.write(details, recording))
             .build()

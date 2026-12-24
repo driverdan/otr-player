@@ -129,12 +129,12 @@ object Fixture {
                 episodes.forEachIndexed { i, e ->
                     id++
                     db.execSQL("INSERT INTO episodes VALUES (?,?,?,?,?,?,?,?,?)",
-                        arrayOf(id, "$key${i + 1}", s, i + 1, e.number, e.title, e.date, if (e.exists) 1 else 0, if (e.files.isEmpty()) 0 else 1))
+                        arrayOf<Any?>(id, "$key${i + 1}", s, i + 1, e.number, e.title, e.date, if (e.exists) 1 else 0, if (e.files.isEmpty()) 0 else 1))
                     db.execSQL("INSERT INTO episode_search(docid, title) VALUES (?,?)", arrayOf<Any>(id, searchText(e.title.orEmpty())))
                     e.files.forEachIndexed { rank, file ->
                         val seconds = Regex("(\\d+)s").find(file)!!.groupValues[1].toLong()
                         db.execSQL("INSERT INTO recordings(episode_id, rank, item, file, duration_ms, size) VALUES (?,?,?,?,?,?)",
-                            arrayOf(id, rank, "set-$key", file, if ("unmeasured" in file) null else seconds * 1000, seconds * 8000 + 44))
+                            arrayOf<Any?>(id, rank, "set-$key", file, if ("unmeasured" in file) null else seconds * 1000, seconds * 8000 + 44))
                     }
                 }
             }

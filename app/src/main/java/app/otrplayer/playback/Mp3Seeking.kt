@@ -5,7 +5,9 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ForwardingExtractorInput
 import androidx.media3.extractor.MpegAudioUtil
+import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.mp3.Mp3Extractor
 
 /**
@@ -33,6 +35,12 @@ private class UnindexedVariableMp3Extractor(
         input.resetPeekPosition()
         return isVariableWithoutIndex(start.copyOf(size)) && mp3.sniff(input).also { input.resetPeekPosition() }
     }
+
+    // Media3 builds an index only when it does not know the file's length. Otherwise it assumes a constant bitrate.
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int =
+        mp3.read(object : ForwardingExtractorInput(input) {
+            override fun getLength() = C.LENGTH_UNSET.toLong()
+        }, seekPosition)
 
     private companion object {
         const val SNIFF_BYTES = 32 * 1024 // about four seconds

@@ -3,7 +3,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -21,7 +20,7 @@ val catalogHash = MessageDigest.getInstance("SHA-256")
 
 android {
     namespace = "app.otrplayer"
-    compileSdk = 35
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "app.otrplayer"
@@ -53,6 +52,9 @@ android {
         release {
             resValue("string", "app_name", "OTR Player")
             signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 
@@ -65,12 +67,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-        )
-    }
     lint {
         // Media3 marks its download and cache classes unstable; the app uses them knowingly.
         disable += "UnsafeOptInUsageError"
@@ -78,6 +74,12 @@ android {
         disable += "ProduceStateDoesNotAssignValue"
         // An app installed directly has no Play target requirement.
         disable += listOf("OldTargetApi", "ExpiredTargetSdkVersion", "GradleDependency", "AndroidGradlePluginVersion")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        optIn.add("androidx.compose.material3.ExperimentalMaterial3Api")
     }
 }
 
@@ -96,7 +98,6 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.work)
     implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore)
     implementation(libs.coroutines.android)
