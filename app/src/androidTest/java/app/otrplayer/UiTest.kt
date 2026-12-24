@@ -8,15 +8,18 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,8 +32,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -44,6 +50,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,6 +69,7 @@ import app.otrplayer.ui.LocalActions
 import app.otrplayer.ui.MiniPlayer
 import app.otrplayer.ui.OtrTheme
 import app.otrplayer.ui.RestoreDialog
+import app.otrplayer.ui.SectionTitle
 import app.otrplayer.ui.SettingsScreen
 import app.otrplayer.ui.Tab
 import app.otrplayer.ui.TabBar
@@ -70,12 +78,23 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import java.io.File
+
+/** How each appearance of [text] on the screen is laid out and styled. */
+private fun ComposeTestRule.layouts(text: String): List<TextLayoutResult> {
+    val results = mutableListOf<TextLayoutResult>()
+    val nodes = onAllNodesWithText(text, useUnmergedTree = true)
+    repeat(nodes.fetchSemanticsNodes().size) { i -> nodes[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) } }
+    return results
+}
+
+private fun ComposeTestRule.layout(text: String) = layouts(text).single()
 
 class UiTest {
     private val compose = createAndroidComposeRule<MainActivity>()
@@ -360,6 +379,110 @@ class UiTest {
         await("0 of 4 playable heard · 6 episodes in all").assertIsDisplayed()
     }
 
+    private fun assertWeight(weight: FontWeight, texts: Array<out String>) = texts.forEach { text ->
+        assertEquals(text, setOf(weight), compose.layouts(text).map { it.layoutInput.style.fontWeight }.toSet())
+    }
+    private fun assertBold(vararg texts: String) = assertWeight(FontWeight.Bold, texts)
+    private fun assertRegular(vararg texts: String) = assertWeight(FontWeight.Normal, texts)
+
+    @Test fun listeningTitlesAreBold() {
+        library {
+            saveProgress(details("a1"), Progress.At(61_000))
+            setFavorite(Show(0, "old", "Old Show", 0, 0), true)
+            setFavorite(catalog { show("d")!! }, true)
+        }
+        await("Old Show"); await("First Light")
+        assertBold("First Light", "Old Show", "Duffy's Tavern")
+        assertRegular("The Alpha Hour", "Jan 1, 1950 · No. 1", "Stopped at 1:01", "No longer in the catalog", "4 playable")
+        fun size(text: String) = compose.layout(text).layoutInput.style.fontSize.value
+        assertTrue(size("Favorite shows") > size("Old Show"))
+        assertTrue(size("Continue listening") > compose.layouts("First Light").maxOf { it.layoutInput.style.fontSize.value })
+    }
+
+    @Test fun titlesMissingFromTheCatalogAreBold() {
+        library { setFavorite(gone, true) }
+        await("Old Title")
+        assertBold("Old Title")
+        assertRegular("The Alpha Hour", "Feb 2, 1950 · No. 9", "No longer in the catalog")
+    }
+
+    @Test fun showAndSearchTitlesAreBold() {
+        tab("Shows")
+        await("Duffy's Tavern")
+        assertBold("The Alpha Hour", "Duffy's Tavern")
+        assertRegular("3 playable")
+        text("The Alpha Hour").performClick()
+        await("Lost Forever")
+        assertBold("First Light", "Lost Forever")
+        assertRegular("Jan 1, 1950 · No. 1", "Not known to survive")
+        fun color(text: String) = compose.layout(text).layoutInput.style.color
+        assertEquals(color("Not known to survive"), color("Lost Forever"))
+        assertNotEquals(color("First Light"), color("Lost Forever"))
+        tab("Search")
+        val field = compose.onNode(androidx.compose.ui.test.hasSetTextAction())
+        field.performTextInput("hitch")
+        await("The Hitch-Hiker")
+        assertBold("The Hitch-Hiker")
+        assertRegular("The Alpha Hour", "Jan 22, 1950 · No. 4")
+        field.performTextClearance(); field.performTextInput("duffys")
+        await("Duffy's Tavern")
+        assertBold("Duffy's Tavern")
+        assertRegular("4 playable")
+    }
+
+    @Test fun downloadTitlesAreBold() {
+        openShow("The Alpha Hour")
+        text("First Light").performClick()
+        await("Download").performScrollTo()
+        compose.onNode(hasText("Download") and androidx.compose.ui.test.hasClickAction()).performClick()
+        compose.waitUntil(20_000) { app.downloads.items.value.values.any { it.status.name == "COMPLETED" } }
+        await("Downloaded · 1.2 MB")
+        assertRegular("Downloaded · 1.2 MB") // it takes the title's place here
+        tab("Downloads")
+        await("1.2 MB used")
+        assertBold("First Light")
+        assertRegular("The Alpha Hour · Jan 1, 1950", "Downloaded · 1.2 MB")
+    }
+
+    private fun awaitLines(count: Int) = compose.waitUntil(10_000) {
+        compose.onAllNodesWithTag("row line", useUnmergedTree = true).fetchSemanticsNodes().size == count
+    }
+
+    @Test fun linesSeparateFavoriteShows() {
+        library { setFavorite(catalog { show("a")!! }, true); setFavorite(catalog { show("d")!! }, true) }
+        await("The Alpha Hour"); await("Duffy's Tavern")
+        awaitLines(1)
+    }
+
+    @Test fun linesSeparateEpisodesInProgressAndHistory() {
+        library { saveProgress(details("a1"), Progress.At(61_000)) }
+        await("Continue listening"); await("History")
+        awaitLines(0) // one row in each
+        library { saveProgress(details("a4"), Progress.At(30_000)) }
+        awaitLines(2) // two rows in each
+    }
+
+    @Test fun linesSeparateTheRowsOfASection() {
+        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot().top
+        val titles = mapOf("a1" to "First Light", "a4" to "The Hitch-Hiker", "a6" to "Last Call")
+        library { titles.keys.forEach { setFavorite(details(it), true) } }
+        titles.values.forEach { await(it) }
+        awaitLines(2)
+        val order = titles.keys.sortedBy { top(titles[it]!!) }
+        val lines = compose.onAllNodesWithTag("row line", useUnmergedTree = true)
+        repeat(2) {
+            val line = lines[it].getUnclippedBoundsInRoot().top
+            assertTrue(top(titles[order[it]]!!) < line && line < top(titles[order[it + 1]]!!))
+        }
+        library { setFavorite(details(order[2]), false) }
+        awaitGone(titles[order[2]]!!)
+        awaitLines(1)
+        assertTrue(lines[0].getUnclippedBoundsInRoot().top < top(titles[order[1]]!!))
+        library { setFavorite(details(order[1]), false) }
+        awaitGone(titles[order[1]]!!)
+        awaitLines(0)
+    }
+
     @Test fun downloadingAShowAsksFirst() {
         openShow("The Alpha Hour")
         text("Download all").performClick()
@@ -462,11 +585,7 @@ class MiniPlayerTest {
 
     private fun height(): Dp = compose.onNodeWithTag("mini player").getUnclippedBoundsInRoot().height
 
-    private fun layout(text: String): TextLayoutResult {
-        val results = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        return results.single()
-    }
+    private fun layout(text: String) = compose.layout(text)
 
     @Test fun barAndTextAreLarge() {
         show()
@@ -524,6 +643,39 @@ class MiniPlayerTest {
             repeat(shown.lineCount) { assertTrue(problem.name, shown.getLineRight(it) <= shown.size.width) }
         }
         compose.onNodeWithText("The Alpha Hour").assertDoesNotExist()
+    }
+}
+
+/** A section's heading on a narrow phone, 360dp wide. */
+class SectionTitleTest {
+    @get:Rule val compose = androidx.compose.ui.test.junit4.createComposeRule()
+
+    private var accent = Color.Unspecified
+
+    private fun show(text: String, fontScale: Float) = compose.setContent {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+            OtrTheme {
+                accent = MaterialTheme.colorScheme.primary
+                Box(Modifier.width(360.dp)) { SectionTitle(text) }
+            }
+        }
+    }
+
+    @Test fun headingStandsOut() {
+        show("Continue listening", 1f)
+        compose.onNodeWithText("Continue listening").assert(isHeading())
+        val style = compose.layout("Continue listening").layoutInput.style
+        assertEquals(18.sp, style.fontSize)
+        assertEquals(FontWeight.Bold, style.fontWeight)
+        assertEquals(accent, style.color)
+    }
+
+    @Test fun longHeadingWrapsInLargeText() {
+        show("No longer in the catalog", 2f)
+        val shown = compose.layout("No longer in the catalog")
+        assertTrue(shown.lineCount > 1)
+        assertFalse(shown.didOverflowHeight || shown.isLineEllipsized(shown.lineCount - 1))
+        repeat(shown.lineCount) { assertTrue(shown.getLineRight(it) <= shown.size.width) }
     }
 }
 

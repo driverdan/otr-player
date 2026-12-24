@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.otrplayer.data.EpisodeDetails
@@ -78,7 +79,7 @@ fun ShowRow(show: Show, heard: Int = 0) {
     val openShow = LocalActions.current.openShow
     ListItem(
         modifier = Modifier.clickable { openShow(show.key) },
-        headlineContent = { Text(show.name) },
+        headlineContent = { Text(show.name, fontWeight = FontWeight.Bold) },
         supportingContent = {
             Text(
                 when {

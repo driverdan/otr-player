@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -26,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.otrplayer.data.Backup
@@ -72,9 +76,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
 ) {
     if (all.isEmpty()) return
     item(key = title) { SectionTitle(title) }
-    items(all, key = { "$title ${it.state.details.episodeKey}" }) {
+    itemsIndexed(all, key = { _, it -> "$title ${it.state.details.episodeKey}" }) { index, it ->
         if (it.episode != null) EpisodeRow(it.episode, it.state, showName = true, note = note(it))
         else MissingEpisodeRow(it.state.details, note(it))
+        if (index < all.lastIndex) RowLine()
     }
 }
 
@@ -88,23 +93,29 @@ private fun androidx.compose.foundation.lazy.LazyListScope.favorites(favorites: 
         )
     }
     if (favorites.shows.isNotEmpty()) item(key = "Favorite shows") { SectionTitle("Favorite shows") }
-    items(favorites.shows, key = { "Favorite show ${it.favorite.showKey}" }) { (favorite, show) ->
+    itemsIndexed(favorites.shows, key = { _, it -> "Favorite show ${it.favorite.showKey}" }) { index, (favorite, show) ->
         if (show != null) ShowRow(show) else ListItem(
-            headlineContent = { Text(favorite.name) },
+            headlineContent = { Text(favorite.name, fontWeight = FontWeight.Bold) },
             supportingContent = { Text("No longer in the catalog") },
             trailingContent = { RemoveButton { actions.launch { library.removeFavoriteShow(favorite.showKey) } } },
         )
+        if (index < favorites.shows.lastIndex) RowLine()
     }
     if (favorites.episodes.isNotEmpty()) item(key = "Favorite episodes") { SectionTitle("Favorite episodes") }
-    items(favorites.episodes, key = { "Favorite episode ${it.favorite.details.episodeKey}" }) { (favorite, episode) ->
+    itemsIndexed(favorites.episodes, key = { _, it -> "Favorite episode ${it.favorite.details.episodeKey}" }) { index, (favorite, episode) ->
         if (episode != null) {
             val state by remember(episode.key) { library.state(episode.key) }.collectAsStateWithLifecycle(null)
             EpisodeRow(episode, state, showName = true)
         } else MissingEpisodeRow(favorite.details) {
             RemoveButton { actions.launch { library.setFavorite(favorite.details, false) } }
         }
+        if (index < favorites.episodes.lastIndex) RowLine()
     }
 }
+
+/** Separates neighboring rows of a section. */
+@Composable
+private fun RowLine() = HorizontalDivider(Modifier.padding(horizontal = 16.dp).testTag("row line"))
 
 @Composable
 private fun RemoveButton(onClick: () -> Unit) = IconButton(onClick) { Icon(Icons.Filled.Delete, "Remove from favorites") }

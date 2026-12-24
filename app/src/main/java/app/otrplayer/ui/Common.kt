@@ -30,9 +30,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.otrplayer.AppContainer
 import app.otrplayer.data.Episode
 import app.otrplayer.data.EpisodeDetails
@@ -92,8 +96,9 @@ fun Loading() = Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgress
 
 @Composable
 fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+    text, Modifier.padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 4.dp).semantics { heading() },
+    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold),
+    color = MaterialTheme.colorScheme.primary,
 )
 
 @Composable
@@ -118,7 +123,9 @@ fun EpisodeRow(
     val color = if (episode.playable) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     ListItem(
         modifier = Modifier.clickable { openEpisode(episode.key) },
-        headlineContent = { Text(displayTitle(episode.title), color = color, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        headlineContent = {
+            Text(displayTitle(episode.title), color = color, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        },
         supportingContent = {
             Column {
                 if (showName) Text(episode.showName, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -142,7 +149,7 @@ fun EpisodeRow(
 /** A record whose episode is no longer in the catalog, shown with the details saved at the time. */
 @Composable
 fun MissingEpisodeRow(details: EpisodeDetails, note: String? = null, trailing: @Composable (() -> Unit)? = null) = ListItem(
-    headlineContent = { Text(displayTitle(details.title), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+    headlineContent = { Text(displayTitle(details.title), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
     supportingContent = {
         Column {
             Text(details.showName)

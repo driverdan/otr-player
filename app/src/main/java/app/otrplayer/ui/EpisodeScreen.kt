@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.otrplayer.data.Episode
@@ -137,7 +138,7 @@ fun DownloadRow(item: DownloadItem, waitingForNetwork: Boolean, showEpisode: Boo
     val play = { actions.play(PlayRequest(item.details.episodeKey, downloadId = item.id)) }
     ListItem(
         modifier = if (showEpisode && item.status == DownloadStatus.COMPLETED) Modifier.clickable(onClickLabel = "Play", onClick = play) else Modifier,
-        headlineContent = { Text(if (showEpisode) displayTitle(item.details.title) else status) },
+        headlineContent = { if (showEpisode) Text(displayTitle(item.details.title), fontWeight = FontWeight.Bold) else Text(status) },
         supportingContent = if (!showEpisode) null else ({
             Column {
                 Text("${item.details.showName} · ${displayDate(item.details.dateText)}")
