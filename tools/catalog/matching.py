@@ -350,11 +350,11 @@ def select_recordings(files, title):
 
 
 class Corrections:
-    """Manual decisions from corrections.json, checked against the current data."""
+    """Manual decisions and measured lengths, checked against the current data."""
 
     def __init__(self, data, episode_ids, listings):
         """episode_ids: {episode key: id}."""
-        self.links, self.excluded = {}, {}
+        self.links, self.excluded, self.lengths = {}, {}, {}
         files = {(i, f["name"]) for i, listing in listings.items() for f in listing["files"]}
         for kind, entries in (("links", data.get("links", [])),
                               ("exclude", data.get("exclude", []))):
@@ -371,3 +371,10 @@ class Corrections:
                 else:
                     raise BuildError(f"corrections.json: no such episode: {entry.get('episode')} "
                                      f"for {file[0]}/{file[1]}")
+        for item, lengths in data.get("lengths", {}).items():
+            for name, seconds in lengths.items():
+                if (item, name) not in files:
+                    raise BuildError(f"lengths.json: no such file: {item}/{name}")
+                if parse_length(seconds) is None:
+                    raise BuildError(f"lengths.json: no valid length for {item}/{name}")
+                self.lengths[item, name] = seconds

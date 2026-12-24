@@ -97,11 +97,15 @@ Titles SHALL be compared without the show's name and without bracketed notes, an
 - **THEN** the titles agree
 
 ### Requirement: Manual corrections
-The build SHALL apply manual corrections that link a file to a chosen episode or exclude a file, and these SHALL take precedence over automatic matching on every later build.
+The build SHALL apply manual corrections that link a file to a chosen episode, exclude a file or give a file's length, and these SHALL take precedence over automatic matching and archive.org's listing on every later build.
 
 #### Scenario: Wrong match corrected
 - **WHEN** a correction assigns a file to a different episode and the catalog is rebuilt
 - **THEN** the file is linked only to the episode named in the correction
+
+#### Scenario: Wrong length corrected
+- **WHEN** a correction gives a length for a file and the catalog is rebuilt
+- **THEN** the catalog has that length for the file and uses it to choose the default recording
 
 #### Scenario: Correction no longer applies
 - **WHEN** a correction names a file or episode that does not exist

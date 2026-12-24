@@ -92,6 +92,17 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([(0,)], self.query(
             "SELECT episode_id FROM recordings WHERE file = ?", file))
 
+    def test_corrected_length_is_stored_and_decides_the_default(self):
+        files = item("OTRR_Escape_Singles", "Escape 54-05-20 (211) The Adversary.mp3",
+                     "Escape 54-05-20 (211) The Adversary v2.mp3")
+        listings = dict(LISTINGS, OTRR_Escape_Singles=files)
+        recordings = "SELECT file, duration_ms FROM recordings ORDER BY rank"
+        self.build(listings=listings)
+        first, second = [f for f, _ in self.query(recordings)]
+        self.build({"lengths": {"OTRR_Escape_Singles": {first: 1700.25}}},
+                   listings)
+        self.assertEqual([(second, 1_800_000), (first, 1_700_250)], self.query(recordings))
+
     def test_failed_build_keeps_the_old_catalog(self):
         self.build()
         before = self.output.read_bytes()

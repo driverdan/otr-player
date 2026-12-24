@@ -41,7 +41,8 @@ def main():
             print(f"{len(listings)} listings with {files:,} MP3 files")
             return
         inputs = (ROOT / "otter.sqlite", listings, read_json(HERE / "aliases.json"),
-                  read_json(HERE / "corrections.json"))
+                  dict(read_json(HERE / "corrections.json"),
+                       lengths=read_json(HERE / "lengths.json")))
         if args.command == "sample":
             print("\n".join(sample_links(*inputs, args.count, args.seed)))
             return

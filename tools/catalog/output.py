@@ -152,6 +152,8 @@ def match_all(catalog, listings, aliases, corrections):
         for f in files:
             f = dict(f, item=identifier)
             place = (identifier, f["name"])
+            if place in manual.lengths:
+                f["length"] = manual.lengths[place]
             if place in manual.links:
                 results.append((f, show_id, None, "linked manually", manual.links[place]))
             elif place in manual.excluded:

@@ -23,6 +23,7 @@ unless their name matches one.
 | `listings/` | saved archive.org listings, one per set |
 | `aliases.json` | the show of each set whose name does not match one, or why a set is excluded |
 | `corrections.json` | links and exclusions decided by hand; these override the rules |
+| `lengths.json` | measured lengths, in seconds, of files whose length archive.org lists wrongly |
 | `report/report.md` | written by each build: totals, unlinked files, conflicts, number and title differences |
 
 To fix a wrong link, find the file in the report and add an entry to `corrections.json`. Under

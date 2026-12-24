@@ -194,6 +194,15 @@ class CorrectionsTest(unittest.TestCase):
             with self.assertRaisesRegex(BuildError, message):
                 Corrections({"links": [entry]}, {"k": 7}, self.LISTINGS)
 
+    def test_lengths(self):
+        c = Corrections({"links": [{"item": "item", "file": "a.mp3", "episode": "k"}],
+                         "lengths": {"item": {"a.mp3": 12.5}}}, {"k": 7}, self.LISTINGS)
+        self.assertEqual({("item", "a.mp3"): 12.5}, c.lengths)
+        for lengths, message in (({"z.mp3": 12.5}, "z.mp3"), ({"a.mp3": 0}, "valid length"),
+                                 ({"a.mp3": None}, "valid length")):
+            with self.assertRaisesRegex(BuildError, message):
+                Corrections({"lengths": {"item": lengths}}, {}, self.LISTINGS)
+
 
 class RecordingsTest(unittest.TestCase):
     def order(self, *files, title="Ben Thompson"):
