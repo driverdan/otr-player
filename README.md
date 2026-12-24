@@ -35,6 +35,20 @@ app's settings first makes that recoverable.
 To build on another computer, copy both files to the same place, or set `OTR_PLAYER_SIGNING` to
 the path of `keystore.properties`. Without them, release builds are left unsigned.
 
+## Releasing on GitHub
+
+The **Release** workflow tests and builds the app, then publishes a GitHub release with the signed
+APK and a list of the commits since the last release. Raise `versionCode` and `versionName` in
+`app/build.gradle.kts` and push, then start it from the repository's Actions tab or with
+`gh workflow run release.yml`. It stops if that version has already been released.
+
+It needs the signing key in two repository secrets, set once:
+
+```sh
+base64 -w0 ~/.config/otr-player/release.jks | gh secret set KEYSTORE_BASE64
+gh secret set KEYSTORE_PROPERTIES < ~/.config/otr-player/keystore.properties
+```
+
 ## Catalog
 
 `app/src/main/assets/catalog.db` is generated and committed. See

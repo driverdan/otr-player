@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+concurrency: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are built from main only."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # The release notes need the history and tags.
+
+      - name: Check version
+        id: version
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          if [ -z "$version" ]; then
+            echo "::error::No versionName found in app/build.gradle.kts."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::v$version already exists. Raise versionCode and versionName in app/build.gradle.kts."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Test and lint
+        run: ./gradlew test lint
+
+      # Gradle leaves the build unsigned when the key is missing, so stop here instead.
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PROPERTIES" ]; then
+            echo "::error::Set the KEYSTORE_BASE64 and KEYSTORE_PROPERTIES secrets. See README.md."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+          printf '%s\n' "$KEYSTORE_PROPERTIES" > "$RUNNER_TEMP/signing/keystore.properties"
+
+      - name: Build
+        env:
+          OTR_PLAYER_SIGNING: ${{ runner.temp }}/signing/keystore.properties
+        run: ./gradlew assembleRelease
+
+      - name: Remove signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"
+
+      # Android only updates the installed app if the key is the one that signed v1.0.
+      - name: Check signature
+        env:
+          CERT_SHA256: 7800404fe60556e5a3885bbc51575e13a187a80720fd4fc8b5e6cb7b6e5e2d70
+        run: |
+          certs=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs \
+            app/build/outputs/apk/release/app-release.apk)
+          echo "$certs"
+          if ! grep -qF "certificate SHA-256 digest: $CERT_SHA256" <<< "$certs"; then
+            echo "::error::The APK is not signed with the OTR Player release key."
+            exit 1
+          fi
+
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh release list --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          {
+            echo "## Changes${previous:+ since $previous}"
+            echo
+            git log --no-merges --format='- %s (%h)' "${previous:+$previous..}HEAD"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          apk="$RUNNER_TEMP/otr-player-$VERSION.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "v$VERSION" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "OTR Player $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
