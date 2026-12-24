@@ -27,8 +27,8 @@ android {
         minSdk = 26
         // Android 15 stops data-sync services after 6 hours for apps that target 35. See design.md.
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "CATALOG_HASH", "\"$catalogHash\"")
         testInstrumentationRunner = "app.otrplayer.TestRunner"
     }
