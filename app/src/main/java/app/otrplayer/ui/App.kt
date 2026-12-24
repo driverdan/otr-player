@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
@@ -39,17 +38,15 @@ object Routes {
     const val LISTENING = "listening"
     const val SHOWS = "shows"
     const val SEARCH = "search"
-    const val FAVORITES = "favorites"
     const val DOWNLOADS = "downloads"
     const val PLAYER = "player"
     const val SETTINGS = "settings"
 }
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     LISTENING(Routes.LISTENING, "Listening", Icons.Filled.Headphones),
     SHOWS(Routes.SHOWS, "Shows", Icons.Filled.Radio),
     SEARCH(Routes.SEARCH, "Search", Icons.Filled.Search),
-    FAVORITES(Routes.FAVORITES, "Favorites", Icons.Filled.Favorite),
     DOWNLOADS(Routes.DOWNLOADS, "Downloads", Icons.Filled.Download),
 }
 
@@ -97,22 +94,13 @@ fun OtrPlayerApp(
                 bottomBar = {
                     if (route != Routes.PLAYER) Column {
                         playing?.let { MiniPlayer(it) }
-                        NavigationBar {
-                            Tab.entries.forEach { tab ->
-                                NavigationBarItem(
-                                    selected = section == tab,
-                                    onClick = {
-                                        if (section == tab && nav.popBackStack(tab.route, inclusive = false)) return@NavigationBarItem
-                                        section = tab
-                                        nav.navigate(tab.route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
-                                    icon = { Icon(tab.icon, null) },
-                                    label = { Text(tab.label, maxLines = 1) },
-                                )
+                        TabBar(section) { tab ->
+                            if (section == tab && nav.popBackStack(tab.route, inclusive = false)) return@TabBar
+                            section = tab
+                            nav.navigate(tab.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         }
                     }
@@ -123,7 +111,6 @@ fun OtrPlayerApp(
                     composable(Routes.LISTENING) { ListeningScreen() }
                     composable(Routes.SHOWS) { ShowsScreen() }
                     composable(Routes.SEARCH) { SearchScreen() }
-                    composable(Routes.FAVORITES) { FavoritesScreen() }
                     composable(Routes.DOWNLOADS) { DownloadsScreen() }
                     composable(Routes.PLAYER) { PlayerScreen() }
                     composable(Routes.SETTINGS) { SettingsScreen() }
@@ -132,5 +119,18 @@ fun OtrPlayerApp(
                 }
             }
         }
+    }
+}
+
+/** The tabs at the bottom of the main screens. */
+@Composable
+fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) = NavigationBar {
+    Tab.entries.forEach { tab ->
+        NavigationBarItem(
+            selected = selected == tab,
+            onClick = { onSelect(tab) },
+            icon = { Icon(tab.icon, null) },
+            label = { Text(tab.label, maxLines = 1) },
+        )
     }
 }

@@ -15,14 +15,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -34,6 +38,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
@@ -58,6 +63,8 @@ import app.otrplayer.ui.MiniPlayer
 import app.otrplayer.ui.OtrTheme
 import app.otrplayer.ui.RestoreDialog
 import app.otrplayer.ui.SettingsScreen
+import app.otrplayer.ui.Tab
+import app.otrplayer.ui.TabBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.After
@@ -82,10 +89,14 @@ class UiTest {
     }).around(compose)
 
     private val gone = EpisodeDetails("gone", "a", "The Alpha Hour", "Old Title", "1950-02-02", 9)
+    private val emptyListening = "Episodes you play and your favorites appear here. Choose an episode under Shows to begin, " +
+        "or tap the heart on a show or an episode to add it to your favorites."
+    private val favoritesHint = "Tap the heart on a show or an episode to add it here."
     private fun details(key: String) = library { catalog { episode(key)!!.details } }
     private fun text(text: String) = compose.onNodeWithText(text)
     private fun icon(description: String) = compose.onNodeWithContentDescription(description)
-    private fun tab(name: String) = compose.onAllNodes(hasText(name) and androidx.compose.ui.test.isSelectable()).onFirst().performClick()
+    private fun tabNode(name: String) = compose.onAllNodes(hasText(name) and androidx.compose.ui.test.isSelectable()).onFirst()
+    private fun tab(name: String) = tabNode(name).performClick()
 
     private fun await(text: String): SemanticsNodeInteraction {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -131,10 +142,13 @@ class UiTest {
 
     @Test fun tabsRememberTheirPageAndReturnToTheirStart() {
         openShow("The Alpha Hour")
-        tab("Favorites")
-        await("No favorites yet. Tap the heart on a show or an episode to add it here.")
-        tab("Shows")
+        tab("Listening")
+        await(emptyListening)
+        tabNode("Listening").assertIsSelected()
+        tabNode("Shows").assertIsNotSelected().performClick()
         await("0 of 4 playable heard · 6 episodes in all")
+        tabNode("Shows").assertIsSelected()
+        tabNode("Listening").assertIsNotSelected()
         tab("Shows")
         await("Broken Show, The").assertIsDisplayed()
     }
@@ -215,7 +229,7 @@ class UiTest {
     }
 
     @Test fun listeningShowsStartedAndPlayedEpisodes() {
-        await("Episodes you play appear here. Choose one under Shows to begin.").assertIsDisplayed()
+        await(emptyListening).assertIsDisplayed()
         library {
             saveProgress(details("a1"), Progress.At(61_000)); Thread.sleep(5)
             saveProgress(gone, Progress.At(5_000)); Thread.sleep(5)
@@ -250,8 +264,7 @@ class UiTest {
     }
 
     @Test fun favoritesPersistAndOpen() {
-        tab("Favorites")
-        await("No favorites yet. Tap the heart on a show or an episode to add it here.").assertIsDisplayed()
+        await(emptyListening).assertIsDisplayed()
         openShow("The Alpha Hour")
         awaitIcon("Add to favorites"); icon("Add to favorites").performClick()
         awaitIcon("Remove from favorites")
@@ -261,15 +274,81 @@ class UiTest {
         awaitIcon("Remove from favorites")
         compose.activityRule.scenario.recreate()
         awaitIcon("Remove from favorites")
-        tab("Favorites")
-        await("Episodes")
+        tab("Listening")
+        await("Favorite episodes")
         text("First Light").assertIsDisplayed()
         text("4 playable").assertExists()
     }
 
+    /** Which of [texts] are in the list, in order. It scrolls because they may not all fit on the screen. */
+    private fun orderInList(texts: List<String>): List<String> {
+        val seen = linkedSetOf<String>()
+        var index = 0
+        while (seen.size < texts.size) {
+            try {
+                compose.onNode(hasScrollToIndexAction()).performScrollToIndex(index++)
+            } catch (e: IllegalArgumentException) {
+                break // the end of the list
+            }
+            seen += texts.mapNotNull { text ->
+                compose.onAllNodesWithText(text).fetchSemanticsNodes().firstOrNull()?.let { text to it.positionInRoot.y }
+            }.sortedBy { it.second }.map { it.first }
+        }
+        return seen.toList()
+    }
+
+    /** Waits for [texts] to be in the list in this order. Its sections do not all load at once. */
+    private fun assertOrder(vararg texts: String) {
+        val expected = texts.toList()
+        var order = emptyList<String>()
+        try {
+            compose.waitUntil(10_000) { orderInList(expected).also { order = it } == expected }
+        } catch (e: ComposeTimeoutException) {
+            assertEquals(expected, order)
+        }
+    }
+
+    @Test fun favoritesAreListedBetweenEpisodesInProgressAndHistory() {
+        library {
+            saveProgress(details("a1"), Progress.At(61_000))
+            saveProgress(details("a2"), Progress.Heard)
+            setHeard(gone, true)
+            setFavorite(details("a1"), true)
+            setFavorite(catalog { show("a")!! }, true)
+        }
+        await("Continue listening")
+        await("Favorite shows")
+        assertOrder("Continue listening", "Favorite shows", "Favorite episodes", "History", "No longer in the catalog")
+        text(favoritesHint).assertDoesNotExist()
+        // The favorite in progress is in both lists. Its row in the history has the time it was played instead.
+        scrollTo("Continue listening")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Stopped at 1:01").fetchSemanticsNodes().size == 2 }
+    }
+
+    @Test fun favoritesComeFirstWhenNothingIsInProgress() {
+        library { saveProgress(details("a2"), Progress.Heard); setFavorite(details("a1"), true) }
+        await("Favorite episodes")
+        text("Continue listening").assertDoesNotExist()
+        text("Favorite shows").assertDoesNotExist()
+        text("Favorites").assertDoesNotExist()
+        assertOrder("Favorite episodes", "First Light", "History")
+    }
+
+    @Test fun favoritesAreExplainedUntilOneIsAdded() {
+        library { setHeard(gone, true) } // only a record that is no longer in the catalog
+        await(favoritesHint).assertIsDisplayed()
+        text("Old Title").assertIsDisplayed()
+        library { saveProgress(details("a1"), Progress.At(61_000)); saveProgress(details("a2"), Progress.Heard) }
+        await("Continue listening"); await("History")
+        assertOrder("Continue listening", "Favorites", "History", "No longer in the catalog")
+        library { setFavorite(catalog { show("a")!! }, true) }
+        await("Favorite shows")
+        text(favoritesHint).assertDoesNotExist()
+        text("Favorite episodes").assertDoesNotExist()
+    }
+
     @Test fun missingFavoritesCanBeRemoved() {
         library { setFavorite(Show(0, "old", "Old Show", 0, 0), true); setFavorite(gone, true); setFavorite(catalog { show("a")!! }, true) }
-        tab("Favorites")
         await("Old Show").assertIsDisplayed()
         text("Old Title").assertIsDisplayed()
         compose.onAllNodesWithText("No longer in the catalog").assertCountEquals(2)
@@ -445,5 +524,29 @@ class MiniPlayerTest {
             repeat(shown.lineCount) { assertTrue(problem.name, shown.getLineRight(it) <= shown.size.width) }
         }
         compose.onNodeWithText("The Alpha Hour").assertDoesNotExist()
+    }
+}
+
+/** The bottom tabs on a narrow phone, 360dp wide. */
+class TabBarTest {
+    @get:Rule val compose = androidx.compose.ui.test.junit4.createComposeRule()
+
+    @Test fun labelsAreShownInFull() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                OtrTheme { Box(Modifier.width(360.dp)) { TabBar(Tab.LISTENING) {} } }
+            }
+        }
+        assertEquals(listOf("Listening", "Shows", "Search", "Downloads"), Tab.entries.map { it.label })
+        val tabs = compose.onAllNodes(androidx.compose.ui.test.isSelectable())
+        tabs.assertCountEquals(4)
+        Tab.entries.forEachIndexed { i, tab -> tabs[i].assertTextEquals(tab.label) }
+        Tab.entries.forEach { tab ->
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(tab.label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            // A label that does not fit ends its only line early. Its text is still complete.
+            assertEquals(tab.label, tab.label.take(results.single().getLineEnd(0, visibleEnd = true)))
+        }
     }
 }

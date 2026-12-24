@@ -15,6 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.otrplayer.data.Backup
 import app.otrplayer.data.BackupException
+import app.otrplayer.data.Favorites
 import app.otrplayer.data.HistoryItem
 import app.otrplayer.data.Settings
 import app.otrplayer.data.UserData
@@ -41,17 +43,24 @@ import java.time.LocalDate
 @Composable
 fun ListeningScreen() {
     val actions = LocalActions.current
-    val history by remember { actions.app.library.history() }.collectAsStateWithLifecycle(null)
+    val library = actions.app.library
+    val history by remember { library.history() }.collectAsStateWithLifecycle(null)
+    val favorites by remember { library.favorites() }.collectAsStateWithLifecycle(null)
     Column {
         ScreenBar("Listening") {
             IconButton({ actions.open(Routes.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings") }
         }
         val h = history ?: return@Column Loading()
-        if (h.started.isEmpty() && h.played.isEmpty() && h.missing.isEmpty()) {
-            return@Column Message("Episodes you play appear here. Choose one under Shows to begin.")
+        val f = favorites ?: return@Column Loading()
+        if (h.started.isEmpty() && h.played.isEmpty() && h.missing.isEmpty() && f.shows.isEmpty() && f.episodes.isEmpty()) {
+            return@Column Message(
+                "Episodes you play and your favorites appear here. Choose an episode under Shows to begin, " +
+                    "or tap the heart on a show or an episode to add it to your favorites."
+            )
         }
         LazyColumn(Modifier.fillMaxSize()) {
             section("Continue listening", h.started) { "Stopped at ${displayDuration(it.state.positionMs)}" }
+            favorites(f, actions)
             section("History", h.played) { it.state.lastPlayedAt?.let(::displayPlayedAt) }
             section("No longer in the catalog", h.missing) { "Marked as heard" }
         }
@@ -69,35 +78,30 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
     }
 }
 
-@Composable
-fun FavoritesScreen() {
-    val actions = LocalActions.current
+private fun androidx.compose.foundation.lazy.LazyListScope.favorites(favorites: Favorites, actions: Actions) {
     val library = actions.app.library
-    val favorites by remember { library.favorites() }.collectAsStateWithLifecycle(null)
-    Column {
-        ScreenBar("Favorites")
-        val f = favorites ?: return@Column Loading()
-        if (f.shows.isEmpty() && f.episodes.isEmpty()) {
-            return@Column Message("No favorites yet. Tap the heart on a show or an episode to add it here.")
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (f.shows.isNotEmpty()) item { SectionTitle("Shows") }
-            items(f.shows, key = { "show ${it.favorite.showKey}" }) { (favorite, show) ->
-                if (show != null) ShowRow(show) else ListItem(
-                    headlineContent = { Text(favorite.name) },
-                    supportingContent = { Text("No longer in the catalog") },
-                    trailingContent = { RemoveButton { actions.launch { library.removeFavoriteShow(favorite.showKey) } } },
-                )
-            }
-            if (f.episodes.isNotEmpty()) item { SectionTitle("Episodes") }
-            items(f.episodes, key = { it.favorite.details.episodeKey }) { (favorite, episode) ->
-                if (episode != null) {
-                    val state by remember(episode.key) { library.state(episode.key) }.collectAsStateWithLifecycle(null)
-                    EpisodeRow(episode, state, showName = true)
-                } else MissingEpisodeRow(favorite.details) {
-                    RemoveButton { actions.launch { library.setFavorite(favorite.details, false) } }
-                }
-            }
+    if (favorites.shows.isEmpty() && favorites.episodes.isEmpty()) item(key = "Favorites") {
+        SectionTitle("Favorites")
+        Text(
+            "Tap the heart on a show or an episode to add it here.",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (favorites.shows.isNotEmpty()) item(key = "Favorite shows") { SectionTitle("Favorite shows") }
+    items(favorites.shows, key = { "Favorite show ${it.favorite.showKey}" }) { (favorite, show) ->
+        if (show != null) ShowRow(show) else ListItem(
+            headlineContent = { Text(favorite.name) },
+            supportingContent = { Text("No longer in the catalog") },
+            trailingContent = { RemoveButton { actions.launch { library.removeFavoriteShow(favorite.showKey) } } },
+        )
+    }
+    if (favorites.episodes.isNotEmpty()) item(key = "Favorite episodes") { SectionTitle("Favorite episodes") }
+    items(favorites.episodes, key = { "Favorite episode ${it.favorite.details.episodeKey}" }) { (favorite, episode) ->
+        if (episode != null) {
+            val state by remember(episode.key) { library.state(episode.key) }.collectAsStateWithLifecycle(null)
+            EpisodeRow(episode, state, showName = true)
+        } else MissingEpisodeRow(favorite.details) {
+            RemoveButton { actions.launch { library.setFavorite(favorite.details, false) } }
         }
     }
 }
