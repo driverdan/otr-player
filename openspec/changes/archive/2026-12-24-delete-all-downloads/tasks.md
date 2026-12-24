@@ -15,4 +15,4 @@
 
 - [x] 3.1 On an emulator, delete all while a downloaded episode plays, online and then offline, and do the same with the row's own "Delete"; verify that both ways behave alike and the app does not crash, and report what happens to playback
 - [x] 3.2 On an emulator, view the Downloads screen and the dialog with its warning in light and dark themes and at the largest system font size; verify from screenshots that the heading and button fit without clipped text
-- [ ] 3.3 Run `./gradlew test lint` and `./gradlew connectedDebugAndroidTest`; verify all pass
+- [x] 3.3 Run `./gradlew test lint` and `./gradlew connectedDebugAndroidTest`; verify all pass

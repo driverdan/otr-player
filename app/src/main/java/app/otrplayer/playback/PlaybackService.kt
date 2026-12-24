@@ -103,8 +103,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun savePosition(positionMs: Long = player.currentPosition) {
-        // Until the saved position is restored, the player's own position means nothing.
-        if (resuming?.isActive != true) tracker.at(positionMs, duration(player.currentMediaItem))
+        // With nothing loaded, or until the saved position is restored, the player's own position means nothing.
+        if (player.currentMediaItem != null && resuming?.isActive != true) tracker.at(positionMs, duration(player.currentMediaItem))
     }
 
     private fun duration(item: MediaItem?): Long? = item?.track?.recording?.let { durations[it.id] ?: it.durationMs }
@@ -118,7 +118,20 @@ class PlaybackService : MediaSessionService() {
     private fun started(item: MediaItem?) {
         val track = item?.track ?: return
         tracker.start(track.details)
-        if (player.isPlaying) tracker.playing()
+        if (player.isPlaying) playing()
+    }
+
+    /** Records the current episode while it plays. The first save comes early, so that it is soon listed as started. */
+    private fun playing() {
+        tracker.playing()
+        saving?.cancel()
+        saving = scope.launch {
+            delay(FIRST_SAVE_MS)
+            while (isActive) {
+                savePosition()
+                delay(SAVE_INTERVAL_MS)
+            }
+        }
     }
 
     /** Moves to where the user last stopped this episode. */
@@ -183,15 +196,9 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) return playing()
             saving?.cancel()
-            if (!isPlaying) return savePosition()
-            tracker.playing()
-            saving = scope.launch {
-                while (isActive) {
-                    delay(SAVE_INTERVAL_MS)
-                    savePosition()
-                }
-            }
+            savePosition()
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -234,6 +241,7 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val SKIP_BACK_MS = 15_000L
         const val SKIP_FORWARD_MS = 30_000L
+        private const val FIRST_SAVE_MS = 1_000L
         private const val SAVE_INTERVAL_MS = 10_000L
         private const val TIMER_CHECK_MS = 5_000L
     }

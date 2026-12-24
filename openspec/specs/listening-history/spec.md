@@ -62,11 +62,19 @@ The app SHALL show, for each show, how many of its playable episodes have been h
 - **THEN** the show's count of heard playable episodes does not change
 
 ### Requirement: Continue listening
-The app SHALL list episodes that have been started but not heard, most recently played first.
+The app SHALL list episodes that have been started but not heard, most recently played first. An episode SHALL appear there within 3 seconds of its sound starting, without the user pausing or leaving it.
 
 #### Scenario: Finished episode
 - **WHEN** an episode in the list is marked as heard
 - **THEN** it is removed from the list
+
+#### Scenario: Newly started episode
+- **WHEN** the user starts an episode they have not played before and it keeps playing
+- **THEN** it is at the start of the list within 3 seconds of its sound starting
+
+#### Scenario: Episode that never starts
+- **WHEN** the user chooses an episode they have not played before and it fails to load
+- **THEN** it is not added to the list
 
 ### Requirement: History list
 The app SHALL list episodes played in the app with when each was last played, most recent first. Episodes only marked as heard by hand SHALL NOT appear in this list.

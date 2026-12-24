@@ -7,6 +7,7 @@ import app.otrplayer.playback.NowPlaying
 import app.otrplayer.playback.PlayRequest
 import app.otrplayer.playback.PlaybackProblem
 import app.otrplayer.playback.SleepTimer
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,9 +51,31 @@ class PlaybackTest {
         assertTrue(state("a4")!!.positionMs in 30_000..34_000)
     }
 
+    @Test fun stoppingThePlayerKeepsThePosition() {
+        play("a4"); seek(30_000)
+        waitFor("the seek") { position >= 30_000 }
+        onMain { player.stop() }
+        waitFor("the player to stop") { now == null }
+        play("a1")
+        assertTrue(state("a4")!!.positionMs in 30_000..34_000)
+    }
+
     @Test fun positionIsSavedWhilePlaying() {
         play("a1"); seek(40_000)
         waitFor("a periodic save", 15) { (state("a1")?.positionMs ?: 0) > 45_000 }
+    }
+
+    private fun firstStarted() = library { history().first() }.started.firstOrNull()?.state?.details?.episodeKey
+
+    @Test fun aNewEpisodeIsSoonListedAsStarted() {
+        play("a1")
+        waitFor("a1 to be listed", 3) { firstStarted() == "a1" }
+        assertTrue(now!!.playing)
+        waitForNeighbours(previous = false, next = true)
+        seek(148_500)
+        waitForEpisode("a4") // follows without a pause
+        waitFor("a4 to be listed", 3) { firstStarted() == "a4" }
+        assertTrue(now!!.playing)
     }
 
     @Test fun continuesPastGapsAndMarksHeard() {

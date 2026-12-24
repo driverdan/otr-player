@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -58,6 +60,7 @@ fun ListeningScreen() {
     val library = actions.app.library
     val history by remember { library.history() }.collectAsStateWithLifecycle(null)
     val favorites by remember { library.favorites() }.collectAsStateWithLifecycle(null)
+    val list = rememberLazyListState()
     Column {
         ScreenBar("Listening") {
             IconButton({ actions.open(Routes.SETTINGS) }) { Icon(Icons.Filled.Settings, "Settings") }
@@ -70,7 +73,11 @@ fun ListeningScreen() {
                     "or tap the heart on a show or an episode to add it to your favorites."
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // The list would otherwise hold on to its first entry, leaving a section added above it out of sight.
+        Snapshot.withoutReadObservation {
+            if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0) list.requestScrollToItem(0)
+        }
+        LazyColumn(Modifier.fillMaxSize(), list) {
             section("Continue listening", h.started) { "Stopped at ${displayDuration(it.state.positionMs)}" }
             favorites(f, actions)
             section("History", h.played) { it.state.lastPlayedAt?.let(::displayPlayedAt) }

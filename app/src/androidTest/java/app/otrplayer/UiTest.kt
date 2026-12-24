@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -370,6 +372,24 @@ class UiTest {
         await("Favorite shows")
         text(favoritesHint).assertDoesNotExist()
         text("Favorite episodes").assertDoesNotExist()
+    }
+
+    @Test fun whatIsInViewStaysThereWhenASectionIsAddedAbove() {
+        val titles = library {
+            catalog { shows(true).flatMap { episodes(it.key) } }.onEach { setFavorite(it.details, true) }.mapNotNull { it.title }
+        }
+        await("Favorite episodes")
+        val list = compose.onNode(hasScrollToIndexAction())
+        fun scrolled() = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        list.performScrollToIndex(5)
+        val title = titles.first { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() && text(it).isDisplayed() }
+        val top = text(title).getUnclippedBoundsInRoot().top
+        val before = scrolled()
+        library { saveProgress(gone, Progress.At(61_000)) }
+        compose.waitUntil(10_000) { scrolled() > before } // more entries above
+        assertEquals(top, text(title).getUnclippedBoundsInRoot().top)
+        list.performScrollToIndex(0)
+        text("Continue listening").assertIsDisplayed()
     }
 
     @Test fun missingFavoritesCanBeRemoved() {
